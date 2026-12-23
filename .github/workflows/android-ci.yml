@@ -1,0 +1,72 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "projects/**"
+      - ".github/workflows/android-ci.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "projects/**"
+      - ".github/workflows/android-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and build Android projects
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Find and build projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t wrappers < <(find projects -type f -name gradlew -not -path "*/build/*" | sort)
+
+          if [ "${#wrappers[@]}" -eq 0 ]; then
+            echo "::error::No Gradle Wrapper found. Add an Android project under projects/ with its gradlew file."
+            exit 1
+          fi
+
+          for wrapper in "${wrappers[@]}"; do
+            project_dir="$(dirname "$wrapper")"
+            echo "::group::Building $project_dir"
+            chmod +x "$wrapper"
+            (
+              cd "$project_dir"
+              ./gradlew --no-daemon testDebugUnitTest assembleDebug
+            )
+            echo "::endgroup::"
+          done
+
+      - name: Upload Debug APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apks
+          path: |
+            projects/**/build/outputs/apk/**/*.apk
+          if-no-files-found: ignore
+          retention-days: 14
