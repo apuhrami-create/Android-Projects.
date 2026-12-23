@@ -36,28 +36,25 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
 
       - name: Find and build projects
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t wrappers < <(find projects -type f -name gradlew -not -path "*/build/*" | sort)
+          mapfile -t builds < <(find projects -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path "*/build/*" -printf '%h\n' | sort -u)
 
-          if [ "${#wrappers[@]}" -eq 0 ]; then
-            echo "::error::No Gradle Wrapper found. Add an Android project under projects/ with its gradlew file."
+          if [ "${#builds[@]}" -eq 0 ]; then
+            echo "::error::No Gradle Android projects found under projects/."
             exit 1
           fi
 
-          for wrapper in "${wrappers[@]}"; do
-            project_dir="$(dirname "$wrapper")"
+          for project_dir in "${builds[@]}"; do
             echo "::group::Building $project_dir"
-            chmod +x "$wrapper"
-            (
-              cd "$project_dir"
-              ./gradlew --no-daemon testDebugUnitTest assembleDebug
-            )
+            gradle -p "$project_dir" --no-daemon testDebugUnitTest assembleDebug
             echo "::endgroup::"
           done
 
